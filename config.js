@@ -1,5 +1,5 @@
 window.NEXUS_CONFIG = {
-  MODE: 'demo', // 'demo' or 'backend'
-  UPLOAD_ENDPOINT: 'https://your-backend.onrender.com/upload',
+  MODE: 'backend',
+  UPLOAD_ENDPOINT: 'https://your-service-name.onrender.com/upload',
   MAX_FILE_SIZE_MB: 100,
 };
