@@ -1,0 +1,39 @@
+name: Auto-Delete Expired Files
+
+on:
+  schedule:
+    - cron: '0 * * * *' # Runs every hour
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Remove expired uploads
+        run: |
+          if [ -d "uploads" ]; then
+            node -e '
+              const fs = require("fs");
+              const path = require("path");
+              const dir = "uploads";
+              const now = Date.now();
+              for (const file of fs.readdirSync(dir)) {
+                const match = file.match(/^exp-(\d+)-/);
+                if (match && Number(match[1]) < now) {
+                  fs.unlinkSync(path.join(dir, file));
+                  console.log("Deleted expired:", file);
+                }
+              }
+            '
+          fi
+      - name: Commit deletions if any
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet || (git commit -m "chore: remove expired files" && git push)
+          
