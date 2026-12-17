@@ -117,6 +117,7 @@ const setFile = (file) => {
   resultBox.classList.add('hidden');
 };
 
+dropZone.addEventListener('click', () => fileInput.click());
 fileInput.addEventListener('change', (e) => setFile(e.target.files[0]));
 dropZone.addEventListener('dragover', (e) => {
   e.preventDefault();
