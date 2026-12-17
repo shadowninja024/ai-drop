@@ -19,6 +19,12 @@ const activeCount = document.getElementById('activeCount');
 let selectedFile = null;
 const STORAGE_KEY = 'nexus_drop_relays';
 
+const getConfig = () => ({
+  MODE: window.NEXUS_CONFIG?.MODE || 'demo',
+  UPLOAD_ENDPOINT: window.NEXUS_CONFIG?.UPLOAD_ENDPOINT || '',
+  MAX_FILE_SIZE_MB: window.NEXUS_CONFIG?.MAX_FILE_SIZE_MB || 100,
+});
+
 const formatBytes = (bytes) => {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1048576) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -34,6 +40,19 @@ const formatRemaining = (expiresAt) => {
   return h > 0 ? `${h}h ${m}m left` : `${m}m ${s}s left`;
 };
 
+const copyText = async (text) => {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const temp = document.createElement('textarea');
+    temp.value = text;
+    document.body.appendChild(temp);
+    temp.select();
+    document.execCommand('copy');
+    document.body.removeChild(temp);
+  }
+};
+
 const loadHistory = () => {
   const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
   const active = raw.filter((item) => item.expiresAt > Date.now());
@@ -45,25 +64,49 @@ const loadHistory = () => {
     return;
   }
 
-  historyList.innerHTML = active
-    .map(
-      (item) => `
-      <div class="history-item">
-        <div class="history-info">
-          <a href="${item.url}" target="_blank" rel="noopener">${item.name}</a>
-          <span class="mono">${formatBytes(item.size)} • ${formatRemaining(item.expiresAt)}</span>
-        </div>
-        <button class="btn-secondary" onclick="navigator.clipboard.writeText('${item.url}')">COPY</button>
-      </div>`
-    )
-    .join('');
+  historyList.innerHTML = '';
+  active.forEach((item) => {
+    const row = document.createElement('div');
+    row.className = 'history-item';
+
+    const info = document.createElement('div');
+    info.className = 'history-info';
+
+    const link = document.createElement('a');
+    link.href = item.url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.textContent = item.name;
+
+    const meta = document.createElement('span');
+    meta.className = 'mono';
+    meta.textContent = `${formatBytes(item.size)} • ${formatRemaining(item.expiresAt)}`;
+
+    const btn = document.createElement('button');
+    btn.className = 'btn-secondary';
+    btn.textContent = 'COPY';
+    btn.addEventListener('click', async () => {
+      await copyText(item.url);
+      btn.textContent = 'COPIED!';
+      setTimeout(() => {
+        btn.textContent = 'COPY';
+      }, 1500);
+    });
+
+    info.appendChild(link);
+    info.appendChild(meta);
+    row.appendChild(info);
+    row.appendChild(btn);
+    historyList.appendChild(row);
+  });
 };
 
 const setFile = (file) => {
   if (!file) return;
-  const maxBytes = window.NEXUS_CONFIG.MAX_FILE_SIZE_MB * 1024 * 1024;
+  const { MAX_FILE_SIZE_MB } = getConfig();
+  const maxBytes = MAX_FILE_SIZE_MB * 1024 * 1024;
   if (file.size > maxBytes) {
-    alert(`File exceeds ${window.NEXUS_CONFIG.MAX_FILE_SIZE_MB} MB limit.`);
+    alert(`File exceeds ${MAX_FILE_SIZE_MB} MB limit.`);
     return;
   }
   selectedFile = file;
@@ -94,62 +137,53 @@ clearFileBtn.addEventListener('click', () => {
   uploadBtn.disabled = true;
 });
 
+const uploadWithProgress = (url, formData, onProgress) =>
+  new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', url, true);
+
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && typeof onProgress === 'function') {
+        const pct = Math.min(95, Math.round((event.loaded / event.total) * 95));
+        onProgress(pct);
+      }
+    };
+
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          resolve(JSON.parse(xhr.responseText));
+        } catch {
+          reject(new Error('Invalid JSON response from backend.'));
+        }
+      } else {
+        let detail = `Upload failed (HTTP ${xhr.status})`;
+        try {
+          const errJson = JSON.parse(xhr.responseText);
+          if (errJson.detail) detail = errJson.detail;
+        } catch {}
+        reject(new Error(detail));
+      }
+    };
+
+    xhr.onerror = () => reject(new Error('Network error while uploading (server may be waking up).'));
+    xhr.send(formData);
+  });
+
 uploadBtn.addEventListener('click', async () => {
   if (!selectedFile) return;
+  const cfg = getConfig();
   const ttlSeconds = parseInt(retentionSelect.value, 10);
-  const expiresAt = Date.now() + ttlSeconds * 1000;
+  let expiresAt = Date.now() + ttlSeconds * 1000;
 
   uploadBtn.disabled = true;
   statusBar.classList.remove('hidden');
-  progressFill.style.width = '30%';
-  statusText.textContent = 'Preparing direct relay...';
+  progressFill.style.width = '15%';
+  statusText.textContent =
+    cfg.MODE === 'backend' ? 'Uploading to relay server...' : 'Simulating direct relay...';
 
   try {
     let directUrl = '';
 
-    if (window.NEXUS_CONFIG.MODE === 'backend') {
-      const formData = new FormData();
-      formData.append('file', selectedFile);
-      formData.append('ttl', ttlSeconds);
-
-      const res = await fetch(window.NEXUS_CONFIG.UPLOAD_ENDPOINT, {
-        method: 'POST',
-        body: formData,
-      });
-      if (!res.ok) throw new Error('Upload failed');
-      const data = await res.json();
-      directUrl = data.url;
-    } else {
-      // Demo simulation so you can deploy and test the UI immediately on GitHub Pages
-      await new Promise((r) => setTimeout(r, 700));
-      progressFill.style.width = '80%';
-      await new Promise((r) => setTimeout(r, 500));
-      const slug = encodeURIComponent(selectedFile.name);
-      directUrl = `https://raw.githubusercontent.com/<your-username>/ai-drop/main/uploads/${Date.now()}-${slug}`;
-    }
-
-    progressFill.style.width = '100%';
-    statusText.textContent = 'Direct link ready (bot-accessible)';
-    directUrlOutput.value = directUrl;
-    expiryNote.textContent = `Auto-deletes: ${new Date(expiresAt).toLocaleString()}`;
-    resultBox.classList.remove('hidden');
-
-    const history = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
-    history.unshift({ name: selectedFile.name, size: selectedFile.size, url: directUrl, expiresAt });
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(history));
-    loadHistory();
-  } catch (err) {
-    statusText.textContent = `Error: ${err.message}`;
-  } finally {
-    uploadBtn.disabled = false;
-  }
-});
-
-copyBtn.addEventListener('click', () => {
-  navigator.clipboard.writeText(directUrlOutput.value);
-  copyBtn.textContent = 'COPIED!';
-  setTimeout(() => (copyBtn.textContent = 'COPY'), 1500);
-});
-
-loadHistory();
-setInterval(loadHistory, 10000);
+    if (cfg.MODE === 'backend
+        
