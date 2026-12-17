@@ -21,11 +21,11 @@
     </header>
 
     <section class="card upload-panel">
-      <div id="dropZone" class="drop-zone">
+      <div id="dropZone" class="drop-zone" role="button" tabindex="0" aria-label="Upload file">
         <div class="drop-icon">⇪</div>
         <p class="drop-title">Drag & drop any file here</p>
         <p class="drop-sub">or tap to browse from your device</p>
-        <input type="file" id="fileInput" class="file-input-overlay" aria-label="Choose a file to upload" />
+        <input type="file" id="fileInput" hidden />
       </div>
 
       <div id="filePreview" class="file-preview hidden">
