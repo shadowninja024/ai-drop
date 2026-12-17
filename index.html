@@ -24,8 +24,8 @@
       <div id="dropZone" class="drop-zone">
         <div class="drop-icon">⇪</div>
         <p class="drop-title">Drag & drop any file here</p>
-        <p class="drop-sub">or click to browse from your device</p>
-        <input type="file" id="fileInput" hidden />
+        <p class="drop-sub">or tap to browse from your device</p>
+        <input type="file" id="fileInput" class="file-input-overlay" aria-label="Choose a file to upload" />
       </div>
 
       <div id="filePreview" class="file-preview hidden">
@@ -33,7 +33,7 @@
           <span id="fileName" class="mono">document.pdf</span>
           <span id="fileSize" class="mono muted">0 KB</span>
         </div>
-        <button id="clearFileBtn" class="btn-icon" title="Remove file">✕</button>
+        <button type="button" id="clearFileBtn" class="btn-icon" title="Remove file">✕</button>
       </div>
 
       <div class="controls">
@@ -47,7 +47,7 @@
           </select>
         </div>
 
-        <button id="uploadBtn" class="btn-primary" disabled>
+        <button type="button" id="uploadBtn" class="btn-primary" disabled>
           <span>GENERATE DIRECT LINK</span>
           <div class="btn-shine"></div>
         </button>
@@ -59,10 +59,10 @@
       </div>
 
       <div id="resultBox" class="result-box hidden">
-        <label>DIRECT AI-BOT URL</label>
+        <label for="directUrlOutput">DIRECT AI-BOT URL</label>
         <div class="copy-row">
           <input type="text" id="directUrlOutput" class="mono" readonly />
-          <button id="copyBtn" class="btn-secondary">COPY</button>
+          <button type="button" id="copyBtn" class="btn-secondary">COPY</button>
         </div>
         <p class="expiry-note mono" id="expiryNote"></p>
       </div>
