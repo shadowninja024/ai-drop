@@ -59,8 +59,8 @@ const MTPROTO_CDN_URL = 'https://esm.sh/teleproto@1.237.0?bundle-deps';
 // 2 parts x 4 MTProto workers = 8 parallel chunk streams (app-like),
 // while only two 19 MB part Files are being read at once — reasonable
 // memory on a phone. More parts mostly contend on the same uplink.
-const MTPROTO_PART_CONCURRENCY = 2;
-const MTPROTO_WORKERS_PER_PART = 4;
+const MTPROTO_PART_CONCURRENCY = 4;
+const MTPROTO_WORKERS_PER_PART = 8;
 const MTPROTO_CONNECT_TIMEOUT_MS = 45_000;
 const DIRECT_CONFIRM_TIMEOUT_MS = 30_000;
 const DIRECT_POLL_MS = 2_000;
