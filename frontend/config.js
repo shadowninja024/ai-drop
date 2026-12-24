@@ -1,7 +1,7 @@
 // Point this at your deployed Worker URL (no trailing slash), e.g.
 //   https://ai-drop-telegram.<your-subdomain>.workers.dev
 window.NEXUS_CONFIG = {
-  API_BASE: 'https://ai-drop-telegram.YOUR-SUBDOMAIN.workers.dev',
+  API_BASE: 'https://ai-drop-telegram.shadowninja.workers.dev',
   MAX_FILE_SIZE_MB: 200,
   // Upload path for file bytes:
   //   'direct' — browser uploads parts straight to Telegram on the

@@ -1476,7 +1476,7 @@ export async function handleRequest(request, env, ctx) {
   if (request.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: corsHeaders(request, env) });
   }
-  if (path === '/' && request.method === 'GET') {
+  if ((path === '/api/health' || (path === '/' && !env.ASSETS)) && request.method === 'GET') {
     const { partSize, maxFileBytes, allowPublicDirectUpload } = config(env);
     return json(request, env, 200, {
       status: 'ok',
@@ -1528,6 +1528,11 @@ export async function handleRequest(request, env, ctx) {
     return download(request, env, decodeURIComponent(m[1]), ctx);
   }
 
+  // Static frontend (Workers Assets): serve index.html/app.js/etc. from
+  // the same origin as the API when the ASSETS binding is configured.
+  if (env.ASSETS && (request.method === 'GET' || request.method === 'HEAD')) {
+    return env.ASSETS.fetch(request);
+  }
   return json(request, env, 404, { error: 'not_found' });
 }
 

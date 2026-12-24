@@ -25,7 +25,7 @@ MAX_FILE_BYTES = "209715200"
 PART_SIZE_BYTES = "19000000"
 # Origins allowed to call the API from a browser, comma-separated.
 # Set this to wherever you host the frontend. "*" allows any site to upload.
-ALLOWED_ORIGINS = "https://shadowninja024.github.io"
+ALLOWED_ORIGINS = "https://ai-drop-telegram.shadowninja.workers.dev,https://shadowninja024.github.io"
 # Direct upload leases the BOT TOKEN to the browser (see README security
 # section). With UPLOAD_PIN set, only PIN holders can lease it. Leave this
 # "false" unless you deliberately want ANY visitor to be able to lease the
@@ -53,7 +53,7 @@ BOT_USERNAME = "Shadow_aidrop_bot"
 # Public base URL of this Worker for share landing links, e.g.
 # "https://ai-drop-telegram.<your-subdomain>.workers.dev" (no trailing
 # slash). Empty = use the Worker's own origin from the webhook request.
-PUBLIC_BASE_URL = ""
+PUBLIC_BASE_URL = "https://ai-drop-telegram.shadowninja.workers.dev"
 # Default expiry for bot-app files in seconds (uploader can change it with
 # the inline buttons: 3600 / 21600 / 86400 / 604800). Default 24h.
 BOT_FILE_TTL_SECONDS = "86400"
@@ -71,3 +71,9 @@ database_id = "50586f20-00fa-41e8-9eab-bdca2d3df93a"
 # the next landing/download/start visit, usually sooner than the cron.
 [triggers]
 crons = ["*/5 * * * *"]
+
+# Serve the frontend/ website from the same Worker/domain as the API.
+[assets]
+directory = "./frontend"
+binding = "ASSETS"
+run_worker_first = true
