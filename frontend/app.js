@@ -38,7 +38,7 @@ const PIN_KEY = 'nexus_drop_pin';
 
 const getConfig = () => ({
   API_BASE: (window.NEXUS_CONFIG?.API_BASE || '').replace(/\/$/, ''),
-  MAX_FILE_SIZE_MB: window.NEXUS_CONFIG?.MAX_FILE_SIZE_MB || 200,
+  MAX_FILE_SIZE_MB: window.NEXUS_CONFIG?.MAX_FILE_SIZE_MB || 400,
   UPLOAD_MODE: ['direct', 'worker', 'auto'].includes(window.NEXUS_CONFIG?.UPLOAD_MODE)
     ? window.NEXUS_CONFIG.UPLOAD_MODE
     : 'auto',

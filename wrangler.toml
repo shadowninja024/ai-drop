@@ -16,10 +16,10 @@ workers_dev = true
 # Telegram storage channel id, e.g. "-1001234567890" (see README for how to find it).
 # Public channel + CHANNEL_USERNAME below enables proxy download.
 # CHAT_ID: set as Cloudflare SECRET (not here — public repo)
-# Max file size in bytes. Default 200 MiB = 12 parts of 19,000,000 bytes.
+# Max file size in bytes. 400 MiB = 23 parts of 19,000,000 bytes (46 subrequests on download, under the 50 free-plan cap).
 # A download costs 2 subrequests per part (getFile + fetch); the free plan
 # allows 50 subrequests per request, so do not raise this past ~450 MiB.
-MAX_FILE_BYTES = "209715200"
+MAX_FILE_BYTES = "419430400"
 # Part size in bytes. Hard-capped at 19,000,000 in code (Telegram getFile
 # download limit is 20 MB). Leave as-is.
 PART_SIZE_BYTES = "19000000"

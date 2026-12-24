@@ -170,7 +170,7 @@ Edit `frontend/config.js`:
 ```js
 window.NEXUS_CONFIG = {
   API_BASE: 'https://ai-drop-telegram.<your-subdomain>.workers.dev',
-  MAX_FILE_SIZE_MB: 200,
+  MAX_FILE_SIZE_MB: 400,
   UPLOAD_MODE: 'auto', // 'direct' | 'worker' | 'auto' (see below)
   BOT_USERNAME: 'your_bot_username', // for the "big file up to 2 GB" panel
 };
@@ -354,7 +354,7 @@ it empty only if you don't want proxy download (private channel).
 | Landing page `/s/<token>` itself | No — anyone with the link can view filename/size/expiry |
 | **Download** (proxy, `/s/<token>/download`) | **No** — plain browser download streamed through the Worker. Works for **video/photo/audio/voice** posts; document files get a clear 422 and must use the Telegram button |
 | **Get file in Telegram** (bot sends by `file_id`) | **Yes** — downloader must open the bot in Telegram (account + app/web). Works for every file type, including documents |
-| Drag-drop mode share link (`/f/...`, ≤200 MB) | No — direct browser download through the Worker, any file type |
+| Drag-drop mode share link (`/f/...`, ≤400 MB) | No — direct browser download through the Worker, any file type |
 
 So: no-login browser download works for drag-drop files (any type) and
 for bot-app **media** files via the proxy. Bot-app **documents** (zip,
@@ -461,11 +461,11 @@ without a Telegram account — and without revealing the channel:
 
 ## Honest limits
 
-- **Max drag-drop file size: 200 MB by default** (`MAX_FILE_BYTES` in
+- **Max drag-drop file size: 400 MB** (`MAX_FILE_BYTES` in
   `wrangler.toml`). Bot-app mode is separate: up to 2 GB (4 GB Premium)
   per file sent to the bot in Telegram, delivered inside Telegram. Why not bigger? A download costs 2 subrequests per
   part (`getFile` + fetch the bytes) and Cloudflare's free plan allows
-  **50 subrequests per request**. 200 MiB = 12 parts = 24 subrequests,
+  **50 subrequests per request**. 400 MiB = 23 parts = 46 subrequests,
   comfortably inside. You could raise it to ~400 MB (22 parts, 44
   subrequests) but that leaves little headroom; ~450 MB is the hard
   ceiling on the free plan. Uploads don't have this problem (one part per

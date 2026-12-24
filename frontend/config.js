@@ -2,7 +2,7 @@
 //   https://ai-drop-telegram.<your-subdomain>.workers.dev
 window.NEXUS_CONFIG = {
   API_BASE: 'https://ai-drop-telegram.shadowninja.workers.dev',
-  MAX_FILE_SIZE_MB: 200,
+  MAX_FILE_SIZE_MB: 400,
   // Upload path for file bytes:
   //   'direct' — browser uploads parts straight to Telegram on the
   //              visitor's own connection (Worker only leases the bot
