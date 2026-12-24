@@ -47,7 +47,7 @@ const getConfig = () => ({
 
 // Direct-upload tuning: 2 parts in flight (gentle on Telegram flood
 // limits), poll the Worker for webhook confirmations, bounded retries.
-const DIRECT_CONCURRENCY = 2;
+const DIRECT_CONCURRENCY = 4;
 const DIRECT_CONFIRM_TIMEOUT_MS = 30_000;
 const DIRECT_POLL_MS = 2_000;
 
@@ -478,11 +478,16 @@ uploadBtn.addEventListener('click', async () => {
   resultBox.classList.add('hidden');
 
   try {
+    const startedAt = Date.now();
     const data = await uploadFile(file, ttlSeconds, (loaded, total, label) => {
       const pct = Math.min(99, Math.floor((loaded / total) * 100));
       progressFill.style.width = `${pct}%`;
+      const secs = (Date.now() - startedAt) / 1000;
+      const speed = secs > 2 && loaded > 0 ? ` • ${(loaded / secs / 1048576).toFixed(2)} MB/s` : '';
+      const eta = secs > 2 && loaded > 0 && loaded < total
+        ? ` • ~${Math.ceil((total - loaded) / (loaded / secs))}s left` : '';
       statusText.textContent =
-        `${label} • ${formatBytes(loaded)} / ${formatBytes(total)} (${pct}%)`;
+        `${label} • ${formatBytes(loaded)} / ${formatBytes(total)} (${pct}%)${speed}${eta}`;
     });
 
     const expiresAt = data.expiresAt * 1000;
