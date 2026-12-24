@@ -47,7 +47,7 @@ const getConfig = () => ({
 
 // Direct-upload tuning: 2 parts in flight (gentle on Telegram flood
 // limits), poll the Worker for webhook confirmations, bounded retries.
-const DIRECT_CONCURRENCY = 4;
+const DIRECT_CONCURRENCY = 6;
 const DIRECT_CONFIRM_TIMEOUT_MS = 30_000;
 const DIRECT_POLL_MS = 2_000;
 
