@@ -130,13 +130,17 @@ npx wrangler secret put UPLOAD_PIN       # REQUIRED for direct upload (it
                                          # gates the bot-token lease);
                                          # pick a PIN only you know
 npx wrangler secret put WEBHOOK_SECRET   # any long random string you invent
+# Optional, for FAST MTProto website upload (see "Fast MTProto upload"):
+npx wrangler secret put TG_API_ID        # from my.telegram.org (below)
+npx wrangler secret put TG_API_HASH      # from my.telegram.org (below)
 npx wrangler deploy
 ```
 
 Deploy prints your Worker URL, e.g.
 `https://ai-drop-telegram.<your-subdomain>.workers.dev`.
 Open it — you should see `{"status":"ok", ...}` (including
-`"directUploadLease":true` once `UPLOAD_PIN` is set).
+`"directUploadLease":true` once `UPLOAD_PIN` is set, and
+`"mtprotoUpload":true` once `TG_API_ID`/`TG_API_HASH` are set).
 
 ### 4b. Register the bot webhook (required for direct/auto + bot-app mode)
 
@@ -208,7 +212,7 @@ run — the uploader's own connection carries them:
    the bot token + channel id from `POST /api/direct-upload/lease`
    (PIN checked again).
 2. Browser splits the file into 19 MB parts and POSTs each one straight
-   to `https://api.telegram.org/bot<token>/sendDocument` (2 in parallel),
+   to `https://api.telegram.org/bot<token>/sendDocument` (6 in parallel),
    with caption `aidrop:v1:<uploadId>:<index>:<count>`.
 3. **The CORS catch:** `api.telegram.org` sends no CORS headers, so the
    browser cannot read the `sendDocument` response — no `message_id` /
@@ -226,6 +230,42 @@ run — the uploader's own connection carries them:
    complete — which only succeeds when every part is registered.
    In `auto` mode, parts still unconfirmed after retries are uploaded
    through the Worker relay instead.
+
+### Fast MTProto upload (optional, recommended for speed)
+
+Bot API `sendDocument` is slow (~0.27 MB/s measured) compared with the
+Telegram app (same file in under a minute). If you set two extra secrets,
+the website first tries uploading parts over **MTProto — the app's own
+protocol**, logging in as the bot from the browser with parallel chunk
+streams (2 parts x 4 workers). Parts, captions, webhook confirmation,
+share links and downloads are unchanged; only the upload pipe is faster.
+Target is app-like speed (>=1 MB/s on a connection that can do it), but
+that is **unproven until tested on your phone/network**.
+
+One-time setup:
+
+1. Go to https://my.telegram.org, log in with your phone number, open
+   **API development tools**, create an app (any name/platform).
+2. Copy the **api_id** and **api_hash**. The hash is secret and Telegram
+   will not let you revoke it — never put it in GitHub, chat, or the
+   frontend config.
+3. Add both as Cloudflare secrets (Worker → Settings → Variables and
+   Secrets, type **Secret**), or:
+   `npx wrangler secret put TG_API_ID` and
+   `npx wrangler secret put TG_API_HASH`, then redeploy.
+4. Open `/api/health` and check `"mtprotoUpload":true`.
+
+How it behaves: the PIN-gated lease then also returns `apiId`/`apiHash`
+(and the channel username, needed to resolve the channel entity over
+MTProto) to the browser, memory-only, dropped after the upload — exactly
+like the bot token, and only to PIN holders. The MTProto library
+(teleproto, the maintained GramJS fork, pinned version) is lazy-loaded
+from jsDelivr only when an upload starts. If MTProto is not configured,
+fails to load/connect, cannot resolve the channel, or any part fails,
+the upload automatically falls back to Bot API direct rounds for the
+unconfirmed parts, then to the Worker relay in `auto` mode. Status text
+shows `Fast upload (MTProto)` vs `Direct to Telegram` so you can see
+which pipe ran, with live MB/s either way.
 
 ### ⚠️ Security: the token lease
 
@@ -516,7 +556,7 @@ without a Telegram account — and without revealing the channel:
 | --- | --- | --- |
 | `GET /` | — | Health + limits |
 | `POST /api/uploads` | `X-Upload-Pin` (if set) | Init upload. Body: `{filename, size, contentType, ttlSeconds}` → `{uploadId, uploadKey, partSize, partCount}` |
-| `POST /api/direct-upload/lease` | `X-Upload-Pin` (required; refused if no PIN set unless `ALLOW_PUBLIC_DIRECT_UPLOAD=true`) | Lease `{botToken, chatId, partSize}` for browser→Telegram direct upload. ⚠️ Hands out the bot token — see security section. |
+| `POST /api/direct-upload/lease` | `X-Upload-Pin` (required; refused if no PIN set unless `ALLOW_PUBLIC_DIRECT_UPLOAD=true`) | Lease `{botToken, chatId, partSize}` (plus `{apiId, apiHash, channelUsername}` when `TG_API_ID`/`TG_API_HASH` are set) for browser→Telegram direct/MTProto upload. ⚠️ Hands out the bot token — see security section. |
 | `PUT /api/uploads/:id/parts/:index` | `X-Upload-Key` | Worker-relay upload of one part, raw bytes, exact part size. Re-uploading the same index replaces the old Telegram message (idempotent retry). |
 | `GET /api/uploads/:id/status` (alias `/api/files/:id/status`) | `X-Upload-Key` | `{status, partCount, received[], missing[], complete}` — poll for webhook confirmation of direct parts. |
 | `POST /telegram/webhook` | `X-Telegram-Bot-Api-Secret-Token` (if `WEBHOOK_SECRET` set) | Telegram updates: `channel_post` registers direct parts by caption (validates chat/size/index, deletes duplicates); private `message` handles bot-app uploads (authorized IDs only), `/start [token]` delivery by `file_id`, `/myid`; `callback_query` handles expiry buttons. Always 200 for ignored updates. |

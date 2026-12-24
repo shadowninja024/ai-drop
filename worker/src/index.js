@@ -603,14 +603,29 @@ async function directUploadLease(request, env) {
   if (!(await pinMatches(request, env))) {
     return json(request, env, 401, { error: 'pin_required', detail: 'A valid upload PIN is required for direct upload.' });
   }
-  return json(request, env, 200, {
+  const body = {
     botToken: env.BOT_TOKEN,
     chatId: String(env.CHAT_ID),
     partSize,
     // The browser cannot read sendDocument responses (no CORS headers on
     // api.telegram.org); parts are confirmed via webhook + status polling.
     confirmVia: 'webhook',
-  });
+  };
+  // Fast MTProto upload (browser logs in as the bot, app-like protocol):
+  // only when the operator configured TG_API_ID/TG_API_HASH secrets.
+  // These values are leased under exactly the same PIN gate as the bot
+  // token, held in browser memory only, and never exposed elsewhere.
+  // channelUsername lets the browser resolve the public channel entity
+  // (a bare -100 id usually lacks the access hash MTProto needs); it is
+  // only ever sent here, to a PIN holder — never in health/landing/config.
+  const apiId = Number.parseInt(String(env.TG_API_ID || ''), 10);
+  if (Number.isFinite(apiId) && apiId > 0 && env.TG_API_HASH) {
+    body.apiId = apiId;
+    body.apiHash = String(env.TG_API_HASH);
+    const channelUsername = config(env).channelUsername;
+    if (channelUsername) body.channelUsername = channelUsername;
+  }
+  return json(request, env, 200, body);
 }
 
 /** Which parts of an in-progress upload have been registered so far. */
@@ -1516,6 +1531,8 @@ export async function handleRequest(request, env, ctx) {
       // Whether a browser may lease the bot token for direct upload
       // (still PIN-gated unless public direct upload was explicitly allowed).
       directUploadLease: Boolean(env.UPLOAD_PIN) || allowPublicDirectUpload,
+      // Whether fast MTProto browser upload is configured (values never exposed).
+      mtprotoUpload: Boolean(env.TG_API_ID && env.TG_API_HASH),
       // Bot-app big-file mode (send up to 2 GB to the bot in Telegram).
       botApp: {
         botUsername: config(env).botUsername || null,

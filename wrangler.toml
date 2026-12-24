@@ -6,6 +6,8 @@
 #                                           strongly recommended anyway)
 #   npx wrangler secret put WEBHOOK_SECRET (random string; must match the
 #                                           secret_token in setWebhook)
+#   npx wrangler secret put TG_API_ID     (optional, fast MTProto upload;
+#   npx wrangler secret put TG_API_HASH    from my.telegram.org — see README)
 
 name = "ai-drop-telegram"
 main = "worker/src/index.js"

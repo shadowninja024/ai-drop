@@ -45,9 +45,21 @@ const getConfig = () => ({
   BOT_USERNAME: String(window.NEXUS_CONFIG?.BOT_USERNAME || '').replace(/^@/, '').trim(),
 });
 
-// Direct-upload tuning: 2 parts in flight (gentle on Telegram flood
-// limits), poll the Worker for webhook confirmations, bounded retries.
+// Direct-upload tuning: Bot API parts in flight, poll the Worker for
+// webhook confirmations, bounded retries.
 const DIRECT_CONCURRENCY = 6;
+// Fast MTProto upload (teleproto, the maintained GramJS fork — GramJS
+// itself is archived and its jsDelivr bundle fails on Node built-ins).
+// Lazy-loaded from a pinned CDN bundle only when an upload actually uses
+// it, so page load stays light. No SRI: jsDelivr +esm bundles are
+// dynamically generated and jsDelivr explicitly warns against SRI on them.
+const MTPROTO_CDN_URL = 'https://cdn.jsdelivr.net/npm/teleproto@1.237.0/+esm';
+// 2 parts x 4 MTProto workers = 8 parallel chunk streams (app-like),
+// while only two 19 MB part Files are being read at once — reasonable
+// memory on a phone. More parts mostly contend on the same uplink.
+const MTPROTO_PART_CONCURRENCY = 2;
+const MTPROTO_WORKERS_PER_PART = 4;
+const MTPROTO_CONNECT_TIMEOUT_MS = 45_000;
 const DIRECT_CONFIRM_TIMEOUT_MS = 30_000;
 const DIRECT_POLL_MS = 2_000;
 
@@ -347,6 +359,83 @@ async function waitForConfirmation(uploadId, uploadKey, partCount, onConfirmed) 
   }
 }
 
+
+// --- Fast MTProto direct upload -------------------------------------------
+// Logs in as the BOT over MTProto (same protocol as the Telegram app:
+// parallel chunk streams to the nearest DC), which is far faster than
+// Bot API sendDocument. Parts, captions, webhook confirmation and the
+// share link are identical to the Bot API path — only the pipe differs.
+// Credentials come from the PIN-gated lease, live in memory only, and
+// are dropped with the lease. Any failure throws and the caller falls
+// back to Bot API direct rounds, then the Worker relay.
+async function uploadPartsMtproto(lease, file, uploadId, partSize, partCount, confirmed, markSent, report, partSizes) {
+  const lib = await import(/* @vite-ignore */ MTPROTO_CDN_URL);
+  const { TelegramClient, Api, sessions } = lib;
+  if (!TelegramClient || !sessions?.StringSession) throw new Error('MTProto library failed to load.');
+  // Fresh in-memory session per upload: nothing is persisted anywhere.
+  const client = new TelegramClient(new sessions.StringSession(''), lease.apiId, lease.apiHash, {
+    connectionRetries: 3,
+  });
+  try {
+    await Promise.race([
+      client.start({ botAuthToken: lease.botToken }),
+      sleep(MTPROTO_CONNECT_TIMEOUT_MS).then(() => { throw new Error('MTProto connect timed out.'); }),
+    ]);
+    // Entity resolution: a bare -100 chat id usually has no access hash
+    // in a fresh bot session, so prefer resolving the public channel by
+    // username (leased PIN-gated, never public), then fall back to ids.
+    let entity = null;
+    const candidates = [
+      lease.channelUsername ? `@${lease.channelUsername}` : null,
+      lease.channelUsername || null,
+      lease.chatId,
+      Number(lease.chatId),
+    ].filter((c) => c !== null && c !== undefined && c !== '');
+    for (const candidate of candidates) {
+      try { entity = await client.getEntity(candidate); break; } catch { /* try next */ }
+    }
+    if (!entity) throw new Error('MTProto could not resolve the storage channel.');
+
+    const missing = [];
+    for (let i = 0; i < partCount; i++) if (!confirmed.has(i)) missing.push(i);
+    let cursor = 0;
+    let failures = 0;
+    const sendNext = async () => {
+      while (cursor < missing.length) {
+        const index = missing[cursor++];
+        const name = `part-${String(index).padStart(4, '0')}.bin`;
+        try {
+          await client.sendFile(entity, {
+            file: new File([partBlob(file, partSize, index)], name, { type: 'application/octet-stream' }),
+            // Must match the Worker's caption format exactly (aidrop:v1:...).
+            caption: `aidrop:v1:${uploadId}:${index}:${partCount}`,
+            forceDocument: true,
+            silent: true,
+            workers: MTPROTO_WORKERS_PER_PART,
+            ...(Api?.DocumentAttributeFilename
+              ? { attributes: [new Api.DocumentAttributeFilename({ fileName: name })] }
+              : {}),
+            progressCallback: (fraction) => {
+              markSent(index, Math.floor(fraction * partSizes[index]));
+              report(`Fast upload (MTProto) • part ${index + 1}/${partCount}`);
+            },
+          });
+          markSent(index, partSizes[index]);
+        } catch {
+          failures++; // unconfirmed parts fall back to Bot API / relay
+        }
+        report(`Fast upload (MTProto) • confirming ${confirmed.size}/${partCount} parts…`);
+      }
+    };
+    await Promise.all(
+      Array.from({ length: Math.min(MTPROTO_PART_CONCURRENCY, missing.length) }, sendNext),
+    );
+    if (failures && failures === missing.length) throw new Error('MTProto upload failed for every part.');
+  } finally {
+    try { await client.disconnect(); } catch { /* already gone */ }
+  }
+}
+
 async function uploadFile(file, ttlSeconds, onProgress) {
   const { init, pin } = await initUpload(file, ttlSeconds);
   const { uploadId, uploadKey, partSize, partCount } = init;
@@ -378,6 +467,24 @@ async function uploadFile(file, ttlSeconds, onProgress) {
     }
     if (lease) {
       try {
+        // Fast path first when the Worker leased MTProto credentials.
+        if (lease.apiId && lease.apiHash) {
+          try {
+            report('Fast upload (MTProto) • connecting…');
+            await uploadPartsMtproto(
+              lease, file, uploadId, partSize, partCount, confirmed, markSent, report, partSizes,
+            );
+            const received = await waitForConfirmation(uploadId, uploadKey, partCount, (set) => {
+              for (const i of set) { confirmed.add(i); markSent(i, partSizes[i]); }
+              report(`Fast upload (MTProto) • confirmed ${confirmed.size}/${partCount} parts`);
+            });
+            for (const i of received) confirmed.add(i);
+          } catch {
+            // MTProto unavailable/failed: Bot API rounds below handle
+            // every still-unconfirmed part exactly as before.
+            report('Direct to Telegram • part 1/' + partCount);
+          }
+        }
         // Bounded rounds: send unconfirmed parts, wait for webhook
         // confirmation, retry only what is still missing. A late duplicate
         // from an earlier round is deleted server-side by the webhook.

@@ -10,9 +10,10 @@ window.NEXUS_CONFIG = {
   //              Requires UPLOAD_PIN + webhook set up on the Worker.
   //   'worker' — parts relay through the Cloudflare Worker (token never
   //              reaches the browser; no webhook needed).
-  //   'auto'   — direct first; any part that is not confirmed via the
-  //              webhook after retries falls back to the Worker relay.
-  //              Recommended default.
+  //   'auto'   — direct first (fast MTProto when TG_API_ID/TG_API_HASH
+  //              secrets are set on the Worker, else Bot API); any part
+  //              not confirmed via the webhook after retries falls back
+  //              to the Worker relay. Recommended default.
   UPLOAD_MODE: 'auto',
   // Bot username (without @) for the "big file up to 2 GB" panel: visitors
   // are sent to https://t.me/<BOT_USERNAME> to send the file to the bot

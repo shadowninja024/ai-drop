@@ -525,7 +525,38 @@ test('direct-upload lease is PIN-gated and refused by default without a PIN', as
   assert.ok(!(await res.text()).includes('test-token-not-real'));
   res = await lease(env, '1234');
   assert.equal(res.status, 200);
-  assert.equal((await res.json()).botToken, 'test-token-not-real');
+  body = await res.json();
+  assert.equal(body.botToken, 'test-token-not-real');
+  // No TG_API_ID/HASH configured: no MTProto fields, Bot API path only.
+  assert.equal(body.apiId, undefined);
+  assert.equal(body.apiHash, undefined);
+  assert.equal(body.channelUsername, undefined);
+
+  // MTProto configured: apiId/apiHash/channelUsername leased, PIN-gated.
+  const mtEnv = makeEnv(db, {
+    UPLOAD_PIN: '1234', TG_API_ID: '1234567', TG_API_HASH: 'test-hash-not-real',
+    CHANNEL_USERNAME: 'secretchannelname',
+  });
+  res = await lease(mtEnv);
+  assert.equal(res.status, 401);
+  assert.ok(!(await res.text()).includes('test-hash-not-real'));
+  res = await lease(mtEnv, '9999');
+  assert.equal(res.status, 401);
+  res = await lease(mtEnv, '1234');
+  assert.equal(res.status, 200);
+  body = await res.json();
+  assert.equal(body.apiId, 1234567);
+  assert.equal(body.apiHash, 'test-hash-not-real');
+  assert.equal(body.channelUsername, 'secretchannelname');
+
+  // Health flags MTProto availability without exposing any values.
+  res = await worker.fetch(req('/api/health'), mtEnv);
+  body = await res.json();
+  assert.equal(body.mtprotoUpload, true);
+  assert.ok(!JSON.stringify(body).includes('test-hash-not-real'));
+  assert.ok(!JSON.stringify(body).includes('secretchannelname'));
+  res = await worker.fetch(req('/api/health'), env);
+  assert.equal((await res.json()).mtprotoUpload, false);
 });
 
 test('webhook registers direct parts, validates, dedupes; status + complete work', async () => {
