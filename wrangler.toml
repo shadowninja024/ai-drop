@@ -1,0 +1,73 @@
+# ai-drop-telegram — Cloudflare Worker config.
+# Secrets are NOT stored here. Set them with:
+#   npx wrangler secret put BOT_TOKEN
+#   npx wrangler secret put UPLOAD_PIN     (REQUIRED for direct upload:
+#                                           it gates the bot-token lease;
+#                                           strongly recommended anyway)
+#   npx wrangler secret put WEBHOOK_SECRET (random string; must match the
+#                                           secret_token in setWebhook)
+
+name = "ai-drop-telegram"
+main = "worker/src/index.js"
+compatibility_date = "2024-11-01"
+workers_dev = true
+
+[vars]
+# Telegram storage channel id, e.g. "-1001234567890" (see README for how to find it).
+# Public channel + CHANNEL_USERNAME below enables proxy download.
+CHAT_ID = "-1000000000000"
+# Max file size in bytes. Default 200 MiB = 12 parts of 19,000,000 bytes.
+# A download costs 2 subrequests per part (getFile + fetch); the free plan
+# allows 50 subrequests per request, so do not raise this past ~450 MiB.
+MAX_FILE_BYTES = "209715200"
+# Part size in bytes. Hard-capped at 19,000,000 in code (Telegram getFile
+# download limit is 20 MB). Leave as-is.
+PART_SIZE_BYTES = "19000000"
+# Origins allowed to call the API from a browser, comma-separated.
+# Set this to wherever you host the frontend. "*" allows any site to upload.
+ALLOWED_ORIGINS = "https://shadowninja024.github.io"
+# Direct upload leases the BOT TOKEN to the browser (see README security
+# section). With UPLOAD_PIN set, only PIN holders can lease it. Leave this
+# "false" unless you deliberately want ANY visitor to be able to lease the
+# token when no PIN is configured — that effectively gives away the bot.
+ALLOW_PUBLIC_DIRECT_UPLOAD = "false"
+# --- Bot-app big-file mode (send up to 2 GB to the bot in Telegram) ---
+# Bot username without "@", e.g. "my_ai_drop_bot". Used for the
+# "Get file in Telegram" landing-page button (t.me/<BOT_USERNAME>?start=...).
+BOT_USERNAME = ""
+# Public channel username without "@" — REQUIRED for proxy download
+# (GET /s/<token>/download): the storage channel must be PUBLIC so the
+# Worker can read the post embed page server-side and stream the CDN
+# media URL through itself. Downloaders never see this username or the
+# t.me channel/message link (it is never rendered in pages, headers, or
+# the health endpoint) — but a public channel still exposes EVERY stored
+# file to anyone who finds the channel itself, however hard the username
+# is to guess. Leave "" to disable proxy download (bot delivery only,
+# channel may stay private).
+CHANNEL_USERNAME = ""
+# Telegram user IDs allowed to send big files to the bot, comma-separated,
+# e.g. "123456789,987654321". Empty = nobody (the bot replies with the
+# sender's ID so you can discover yours; or send /myid to the bot).
+# Without this, strangers could fill your channel via the bot.
+ALLOWED_UPLOADER_IDS = ""
+# Public base URL of this Worker for share landing links, e.g.
+# "https://ai-drop-telegram.<your-subdomain>.workers.dev" (no trailing
+# slash). Empty = use the Worker's own origin from the webhook request.
+PUBLIC_BASE_URL = ""
+# Default expiry for bot-app files in seconds (uploader can change it with
+# the inline buttons: 3600 / 21600 / 86400 / 604800). Default 24h.
+BOT_FILE_TTL_SECONDS = "86400"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "ai-drop"
+# Replace with the id printed by: npx wrangler d1 create ai-drop
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+
+# Expiry cleanup: every 5 minutes delete expired files' Telegram messages
+# (drag-drop parts and bot-app channel copies — expired files must not
+# stay in the channel) and abandoned (never-completed) uploads older
+# than 1 hour. Expired links also trigger deletion opportunistically on
+# the next landing/download/start visit, usually sooner than the cron.
+[triggers]
+crons = ["*/5 * * * *"]

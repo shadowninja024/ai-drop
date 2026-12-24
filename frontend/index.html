@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NEXUS DROP // AI-Ready File Relay</title>
+  <link rel="stylesheet" href="style.css" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@400;600;700&display=swap" rel="stylesheet" />
+</head>
+<body>
+  <div class="bg-grid"></div>
+  <div class="glow-orb orb-1"></div>
+  <div class="glow-orb orb-2"></div>
+
+  <main class="container">
+    <header class="hero">
+      <div class="badge">● OPEN SOURCE // BOT-FRIENDLY DIRECT LINKS</div>
+      <h1>NEXUS<span>DROP</span></h1>
+      <p>Upload files (up to 200 MB) and generate raw, unblockable direct URLs built for Gemini, Claude, and Copilot. Files auto-delete when the timer ends.</p>
+    </header>
+
+    <section class="card upload-panel">
+      <div id="dropZone" class="drop-zone" role="button" tabindex="0" aria-label="Upload file">
+        <div class="drop-icon">⇪</div>
+        <p class="drop-title">Drag & drop any file here</p>
+        <p class="drop-sub">or tap to browse from your device</p>
+        <input type="file" id="fileInput" hidden />
+      </div>
+
+      <div id="filePreview" class="file-preview hidden">
+        <div class="file-meta">
+          <span id="fileName" class="mono">document.pdf</span>
+          <span id="fileSize" class="mono muted">0 KB</span>
+        </div>
+        <button type="button" id="clearFileBtn" class="btn-icon" title="Remove file">✕</button>
+      </div>
+
+      <div class="controls">
+        <div class="control-group">
+          <label for="retentionSelect">AUTO-DELETE TIMER</label>
+          <select id="retentionSelect">
+            <option value="3600">1 Hour</option>
+            <option value="21600">6 Hours</option>
+            <option value="86400" selected>24 Hours</option>
+            <option value="604800">7 Days</option>
+          </select>
+        </div>
+
+        <button type="button" id="uploadBtn" class="btn-primary" disabled>
+          <span>GENERATE DIRECT LINK</span>
+          <div class="btn-shine"></div>
+        </button>
+      </div>
+
+      <div id="statusBar" class="status-bar hidden">
+        <div class="progress-track"><div id="progressFill" class="progress-fill"></div></div>
+        <span id="statusText" class="mono">Ready</span>
+      </div>
+
+      <div id="resultBox" class="result-box hidden">
+        <label for="directUrlOutput">DIRECT AI-BOT URL</label>
+        <div class="copy-row">
+          <input type="text" id="directUrlOutput" class="mono" readonly />
+          <button type="button" id="copyBtn" class="btn-secondary">COPY</button>
+        </div>
+        <p class="expiry-note mono" id="expiryNote"></p>
+      </div>
+    </section>
+
+    <section class="card bigfile-panel">
+      <div class="panel-header">
+        <h2>BIG FILE UP TO 2 GB</h2>
+        <span class="mono muted">via Telegram bot</span>
+      </div>
+      <p class="bigfile-text">Too big for drag &amp; drop? Send the file to the bot inside Telegram (up to 2 GB, 4 GB with Premium). The bot stores it and replies with a share link and expiry buttons.</p>
+      <ol class="bigfile-steps mono">
+        <li>Open the bot in Telegram</li>
+        <li>Send / attach the file (only approved uploaders)</li>
+        <li>Pick 1h / 6h / 24h / 7d expiry, share the link</li>
+      </ol>
+      <a id="bigFileBotBtn" class="btn-primary bigfile-btn" href="#" target="_blank" rel="noopener noreferrer">OPEN BOT IN TELEGRAM</a>
+      <p class="expiry-note mono" id="bigFileNote">Downloaders get the file in Telegram (account needed), or via the public channel post if enabled.</p>
+    </section>
+
+    <section class="card history-panel">
+      <div class="panel-header">
+        <h2>ACTIVE RELAYS</h2>
+        <span class="mono muted" id="activeCount">0 files</span>
+      </div>
+      <div id="historyList" class="history-list">
+        <p class="empty-state">No active files yet. Upload one to test.</p>
+      </div>
+    </section>
+
+    <footer>
+      <span class="mono muted">Storage: Telegram channel • Relay: Cloudflare Worker • MIT Open Source</span>
+    </footer>
+  </main>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

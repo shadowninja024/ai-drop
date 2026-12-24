@@ -1,0 +1,11 @@
+{
+  "name": "ai-drop-telegram",
+  "private": true,
+  "scripts": {
+    "check": "node --check worker/src/index.js && node --check frontend/app.js && node --check frontend/config.js",
+    "deploy": "wrangler deploy",
+    "dev": "wrangler dev",
+    "test": "node --test test/worker.test.mjs"
+  },
+  "type": "module"
+}
