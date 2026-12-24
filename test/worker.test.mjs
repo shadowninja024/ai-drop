@@ -935,6 +935,10 @@ test('extractEmbedMediaUrl prefers video, decodes entities, rejects non-telesco 
   assert.equal(extractEmbedMediaUrl('<video src="http://cdn4.telesco.pe/file/x"></video>'), null);
   assert.equal(extractEmbedMediaUrl(''), null);
   assert.equal(extractEmbedMediaUrl(null), null);
+  const thumbOnly = '<i class="tgme_widget_message_video_thumb" style="background-image:url(\'https://cdn4.telesco.pe/file/thumb.jpg\')"></i>';
+  assert.equal(extractEmbedMediaUrl(thumbOnly, 'video'), null);
+  assert.equal(extractEmbedMediaUrl(thumbOnly, 'document'), null);
+  assert.match(extractEmbedMediaUrl(thumbOnly, 'photo'), /thumb\.jpg/);
 });
 
 test('proxy download: streams CDN bytes, forwards Range, never leaks channel/CDN link', async () => {

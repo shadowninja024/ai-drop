@@ -228,20 +228,35 @@ function decodeHtmlEntities(text) {
  * URL always comes from Telegram's own embed HTML, never from the client.
  * Preference order: video, then audio/voice, then photo.
  */
-export function extractEmbedMediaUrl(html) {
+export function extractEmbedMediaUrl(html, kind = null) {
   if (typeof html !== 'string' || !html) return null;
   const telesco = String.raw`https://cdn\d+\.telesco\.pe/file/[^"'\s<>]+`;
-  const patterns = [
+  const video = [
     new RegExp(String.raw`<video[^>]+src=["'](${telesco})["']`, 'i'),
+    new RegExp(String.raw`<video[^>]*>\s*<source[^>]+src=["'](${telesco})["']`, 'i'),
     new RegExp(String.raw`<meta[^>]+property=["']og:video(?::url)?["'][^>]+content=["'](${telesco})["']`, 'i'),
     new RegExp(String.raw`<meta[^>]+content=["'](${telesco})["'][^>]+property=["']og:video(?::url)?["']`, 'i'),
+  ];
+  const audio = [
     new RegExp(String.raw`<audio[^>]+src=["'](${telesco})["']`, 'i'),
-    new RegExp(String.raw`<source[^>]+src=["'](${telesco})["']`, 'i'),
-    new RegExp(String.raw`url\(["']?(${telesco})["']?\)`, 'i'), // photo background-image
+    new RegExp(String.raw`<meta[^>]+property=["']og:audio(?::url)?["'][^>]+content=["'](${telesco})["']`, 'i'),
+    new RegExp(String.raw`<meta[^>]+content=["'](${telesco})["'][^>]+property=["']og:audio(?::url)?["']`, 'i'),
+  ];
+  const photo = [
+    new RegExp(String.raw`tgme_widget_message_photo_wrap[^>]*style=["'][^"']*url\(["']?(${telesco})["']?\)`, 'i'),
+    new RegExp(String.raw`url\(["']?(${telesco})["']?\)`, 'i'),
     new RegExp(String.raw`<img[^>]+src=["'](${telesco})["']`, 'i'),
     new RegExp(String.raw`<meta[^>]+property=["']og:image["'][^>]+content=["'](${telesco})["']`, 'i'),
-    new RegExp(`(${telesco})`, 'i'), // last resort: any CDN file URL in the page
   ];
+  // Kind-aware: a video post whose embed only exposes its thumbnail must
+  // NOT fall back to the photo patterns (that downloads a .jpg instead of
+  // the video). Large videos may have no web-preview stream at all.
+  let patterns;
+  if (kind === 'video' || kind === 'video_note' || kind === 'animation') patterns = video;
+  else if (kind === 'audio' || kind === 'voice') patterns = audio;
+  else if (kind === 'photo') patterns = photo;
+  else if (kind) return null; // document/sticker/etc: no preview URL
+  else patterns = [...video, ...audio, ...photo, new RegExp(`(${telesco})`, 'i')];
   for (const pattern of patterns) {
     const m = pattern.exec(html);
     if (!m) continue;
@@ -1022,12 +1037,26 @@ async function botFileProxyDownload(request, env, token, ctx) {
   }
 
   // 2) Extract the CDN media URL (documents have none -> honest 422).
-  const cdnUrl = extractEmbedMediaUrl(embedHtml);
+  let cdnUrl = extractEmbedMediaUrl(embedHtml, row.kind);
+  if (!cdnUrl) {
+    // Some posts expose the stream only on the plain embed / post page.
+    for (const suffix of ['?embed=1', '']) {
+      try {
+        const alt = await fetch(
+          `https://t.me/${encodeURIComponent(channelUsername)}/${row.channel_message_id}${suffix}`,
+          { headers: { 'User-Agent': EMBED_USER_AGENT } },
+        );
+        if (!alt.ok) continue;
+        cdnUrl = extractEmbedMediaUrl(await alt.text(), row.kind);
+        if (cdnUrl) break;
+      } catch { /* try next variant */ }
+    }
+  }
   if (!cdnUrl) {
     return errorPage(
       422,
       'Browser download not available for this file',
-      'This file type (document) cannot be downloaded directly in the browser. ' +
+      'Telegram does not offer a browser stream for this file (documents and large videos). ' +
         'Use "Get file in Telegram" on the share page — the bot will send it to you in Telegram.',
     );
   }
