@@ -34,7 +34,7 @@ ALLOW_PUBLIC_DIRECT_UPLOAD = "false"
 # --- Bot-app big-file mode (send up to 2 GB to the bot in Telegram) ---
 # Bot username without "@", e.g. "my_ai_drop_bot". Used for the
 # "Get file in Telegram" landing-page button (t.me/<BOT_USERNAME>?start=...).
-BOT_USERNAME = ""
+BOT_USERNAME = "Shadow_aidrop_bot"
 # Public channel username without "@" — REQUIRED for proxy download
 # (GET /s/<token>/download): the storage channel must be PUBLIC so the
 # Worker can read the post embed page server-side and stream the CDN

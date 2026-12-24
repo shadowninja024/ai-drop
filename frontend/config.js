@@ -17,5 +17,5 @@ window.NEXUS_CONFIG = {
   // Bot username (without @) for the "big file up to 2 GB" panel: visitors
   // are sent to https://t.me/<BOT_USERNAME> to send the file to the bot
   // inside Telegram. Must match BOT_USERNAME in wrangler.toml.
-  BOT_USERNAME: 'YOUR_BOT_USERNAME',
+  BOT_USERNAME: 'Shadow_aidrop_bot',
 };
