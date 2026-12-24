@@ -231,6 +231,18 @@ function makeTelegramMock({ honorRange = true } = {}) {
       if (method === 'sendMessage' || method === 'editMessageText') {
         return json({ ok: true, result: { message_id: nextMessageId++ } });
       }
+      if (method === 'forwardMessage') {
+        // Real Bot API: returns the full forwarded Message.
+        const src = messages.get(payload.message_id);
+        if (!src) return json({ ok: false, description: 'Bad Request: message to forward not found' }, 400);
+        const messageId = nextMessageId++;
+        messages.set(messageId, { ...src });
+        return json({ ok: true, result: {
+          message_id: messageId,
+          caption: src.caption,
+          document: { file_id: src.fileId, file_size: src.bytes.length },
+        } });
+      }
       if (method === 'copyMessage') {
         const messageId = nextMessageId++;
         messages.set(messageId, { fileId: 'copied-file', bytes: new Uint8Array() });
@@ -252,7 +264,7 @@ function makeTelegramMock({ honorRange = true } = {}) {
       const bytes = new Uint8Array(await doc.arrayBuffer());
       const messageId = nextMessageId++;
       const fileId = `file-${messageId}`;
-      messages.set(messageId, { fileId, bytes });
+      messages.set(messageId, { fileId, bytes, caption: options.body.get('caption') });
       byFileId.set(fileId, bytes);
       return json({ ok: true, result: { message_id: messageId, document: { file_id: fileId } } });
     }
@@ -1144,6 +1156,92 @@ test('proxy download: streams CDN bytes, forwards Range, never leaks channel/CDN
     assert.ok(html.includes('GET FILE IN TELEGRAM'));
     assert.ok(!html.includes('aidropstorage'));
     assert.ok(!html.includes('OPEN CHANNEL POST'));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('explicit part registration for bot-posted (MTProto) parts', async () => {
+  const db = makeFakeDb();
+  const tg = makeTelegramMock();
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = tg.fetchMock;
+  try {
+    const env = makeEnv(db);
+    let res = await worker.fetch(req('/api/uploads', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ filename: 'v.mp4', size: 25, ttlSeconds: 3600 }),
+    }), env);
+    const init = await res.json();
+    assert.equal(init.partCount, 3);
+    const register = (index, messageId, key = init.uploadKey) => worker.fetch(
+      req(`/api/uploads/${init.uploadId}/parts/${index}/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Upload-Key': key },
+        body: JSON.stringify({ messageId }),
+      }), env);
+    const seed = (id, caption, size) => {
+      const bytes = new Uint8Array(size).fill(7);
+      tg.state.messages.set(id, { fileId: `file-${id}`, bytes, caption });
+      tg.state.byFileId.set(`file-${id}`, bytes);
+    };
+
+    // Bad upload key / bad message id.
+    seed(5000, directCaption(init.uploadId, 0, 3), 10);
+    assert.equal((await register(0, 5000, 'wrong')).status, 403);
+    assert.equal((await register(0, -1)).status, 400);
+    assert.ok(tg.state.messages.has(5000), 'rejected auth must not touch the message');
+
+    // Unknown message: forward fails, nothing registered.
+    res = await register(0, 9999);
+    assert.equal(res.status, 422);
+    assert.equal((await res.json()).error, 'message_not_found');
+    assert.equal(db._parts.size, 0);
+
+    // Success: verified copy registered, browser-posted original deleted.
+    res = await register(0, 5000);
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { ok: true, registered: true, index: 0, duplicate: false });
+    assert.ok(!tg.state.messages.has(5000), 'original deleted');
+    const row0 = db._parts.get(`${init.uploadId}:0`);
+    assert.ok(row0 && tg.state.messages.has(row0.message_id), 'registered copy in channel');
+    assert.equal(tg.state.messages.size, 1, 'exactly one copy per part');
+
+    // Idempotent re-register of same (now deleted) message id.
+    res = await register(0, 5000);
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).duplicate, true);
+    assert.equal(db._parts.size, 1);
+    assert.equal(tg.state.messages.size, 1);
+
+    // Duplicate post of an already-registered part: both copies removed.
+    seed(5001, directCaption(init.uploadId, 0, 3), 10);
+    res = await register(0, 5001);
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).duplicate, true);
+    assert.ok(!tg.state.messages.has(5001));
+    assert.equal(tg.state.messages.size, 1, 'first copy kept');
+
+    // Foreign caption (other upload): copy deleted, original preserved.
+    seed(5002, directCaption('other-upload-id', 1, 3), 10);
+    res = await register(1, 5002);
+    assert.equal(res.status, 422);
+    assert.ok(tg.state.messages.has(5002), 'foreign original never deleted');
+    assert.equal(db._parts.size, 1);
+
+    // Wrong size for this upload: copy and original both deleted.
+    seed(5003, directCaption(init.uploadId, 1, 3), 9);
+    res = await register(1, 5003);
+    assert.equal(res.status, 422);
+    assert.equal((await res.json()).error, 'wrong_size');
+    assert.ok(!tg.state.messages.has(5003));
+    assert.equal(db._parts.size, 1);
+
+    // Caption index mismatch vs route index: both deleted.
+    seed(5004, directCaption(init.uploadId, 2, 3), 10);
+    res = await register(1, 5004);
+    assert.equal(res.status, 422);
+    assert.ok(!tg.state.messages.has(5004));
   } finally {
     globalThis.fetch = originalFetch;
   }

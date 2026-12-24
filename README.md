@@ -237,8 +237,20 @@ Bot API `sendDocument` is slow (~0.27 MB/s measured) compared with the
 Telegram app (same file in under a minute). If you set two extra secrets,
 the website first tries uploading parts over **MTProto — the app's own
 protocol**, logging in as the bot from the browser with parallel chunk
-streams (2 parts x 4 workers). Parts, captions, webhook confirmation,
-share links and downloads are unchanged; only the upload pipe is faster.
+streams (4 parts x 8 workers). Parts, captions, share links and
+downloads are unchanged; only the upload pipe is faster.
+
+**Part registration:** a bot does not receive `channel_post` webhook
+updates for messages it posts itself, so webhook-only confirmation
+stalls at "confirmed 0/N parts" for bot-posted parts (seen live). The
+MTProto path therefore registers each part explicitly: the browser sends
+the posted message id to `POST /api/uploads/:id/parts/:index/register`
+(upload-key auth), the Worker verifies the channel message server-side
+(caption + exact size, via `forwardMessage` — `copyMessage` returns only
+a message id, nothing to validate), registers the verified copy, and
+deletes the browser-posted original so the channel holds one copy per
+part. The webhook remains registered for bot-app mode and as a
+completeness fallback; it is no longer on the MTProto critical path.
 Target is app-like speed (>=1 MB/s on a connection that can do it), but
 that is **unproven until tested on your phone/network**.
 

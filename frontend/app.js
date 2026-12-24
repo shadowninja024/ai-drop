@@ -270,6 +270,18 @@ async function leaseDirectUpload(pin) {
   });
 }
 
+// Register a part the browser posted to the channel itself (MTProto).
+// Required because a bot never receives channel_post webhook updates for
+// its own posts, so webhook confirmation alone stalls at 0/N parts. The
+// Worker verifies the channel message server-side before registering it.
+async function registerPart(uploadId, uploadKey, index, messageId) {
+  return apiJson(`/api/uploads/${encodeURIComponent(uploadId)}/parts/${index}/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Upload-Key': uploadKey },
+    body: JSON.stringify({ messageId }),
+  });
+}
+
 async function fetchUploadStatus(uploadId, uploadKey) {
   return apiJson(`/api/uploads/${encodeURIComponent(uploadId)}/status`, {
     headers: { 'X-Upload-Key': uploadKey },
@@ -370,7 +382,7 @@ async function waitForConfirmation(uploadId, uploadKey, partCount, onConfirmed) 
 // Credentials come from the PIN-gated lease, live in memory only, and
 // are dropped with the lease. Any failure throws and the caller falls
 // back to Bot API direct rounds, then the Worker relay.
-async function uploadPartsMtproto(lease, file, uploadId, partSize, partCount, confirmed, markSent, report, partSizes) {
+async function uploadPartsMtproto(lease, file, uploadId, uploadKey, partSize, partCount, confirmed, markSent, report, partSizes) {
   const lib = await import(/* @vite-ignore */ MTPROTO_CDN_URL);
   const { TelegramClient, Api, sessions } = lib;
   if (!TelegramClient || !sessions?.StringSession) throw new Error('MTProto library failed to load.');
@@ -407,7 +419,7 @@ async function uploadPartsMtproto(lease, file, uploadId, partSize, partCount, co
         const index = missing[cursor++];
         const name = `part-${String(index).padStart(4, '0')}.bin`;
         try {
-          await client.sendFile(entity, {
+          const sent = await client.sendFile(entity, {
             file: new File([partBlob(file, partSize, index)], name, { type: 'application/octet-stream' }),
             // Must match the Worker's caption format exactly (aidrop:v1:...).
             caption: `aidrop:v1:${uploadId}:${index}:${partCount}`,
@@ -423,6 +435,13 @@ async function uploadPartsMtproto(lease, file, uploadId, partSize, partCount, co
             },
           });
           markSent(index, partSizes[index]);
+          // Explicit registration (bot gets no webhook for its own posts).
+          const messageId = Number(sent?.id);
+          if (!Number.isSafeInteger(messageId) || messageId <= 0) {
+            throw new Error(`MTProto sendFile returned no message id for part ${index + 1}.`);
+          }
+          await registerPart(uploadId, uploadKey, index, messageId);
+          confirmed.add(index);
         } catch (err) {
           failures++; // unconfirmed parts fall back to Bot API / relay
           if (!uploadPartsMtproto.lastError) uploadPartsMtproto.lastError = err;
@@ -475,13 +494,19 @@ async function uploadFile(file, ttlSeconds, onProgress) {
           try {
             report('Fast upload (MTProto) • connecting…');
             await uploadPartsMtproto(
-              lease, file, uploadId, partSize, partCount, confirmed, markSent, report, partSizes,
+              lease, file, uploadId, uploadKey, partSize, partCount, confirmed, markSent, report, partSizes,
             );
-            const received = await waitForConfirmation(uploadId, uploadKey, partCount, (set) => {
-              for (const i of set) { confirmed.add(i); markSent(i, partSizes[i]); }
+            // Parts register explicitly during MTProto upload; only poll
+            // status if some are still unconfirmed (webhook completeness).
+            if (confirmed.size < partCount) {
+              const received = await waitForConfirmation(uploadId, uploadKey, partCount, (set) => {
+                for (const i of set) { confirmed.add(i); markSent(i, partSizes[i]); }
+                report(`Fast upload (MTProto) • confirmed ${confirmed.size}/${partCount} parts`);
+              });
+              for (const i of received) confirmed.add(i);
+            } else {
               report(`Fast upload (MTProto) • confirmed ${confirmed.size}/${partCount} parts`);
-            });
-            for (const i of received) confirmed.add(i);
+            }
           } catch (err) {
             // MTProto unavailable/failed: Bot API rounds below handle
             // every still-unconfirmed part exactly as before. Surface

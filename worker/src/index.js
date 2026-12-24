@@ -1284,6 +1284,122 @@ async function uploadPart(request, env, uploadId, indexRaw) {
   return json(request, env, 200, { ok: true, index, size: expected });
 }
 
+/**
+ * Explicitly register a part the browser posted to the channel itself
+ * (MTProto fast upload). This exists because a bot does NOT receive
+ * channel_post webhook updates for messages it posts itself, so
+ * webhook-only registration never fires for bot-posted parts and the
+ * upload stalls at "confirmed 0/N parts" (seen live 2026-12-24).
+ *
+ * The browser sends only the message id; the Worker verifies the actual
+ * channel message server-side before trusting it. Verification uses
+ * forwardMessage (not copyMessage, which returns only {message_id} —
+ * no document/caption to validate): forwarding the message within the
+ * channel returns the full Message, and the forwarded copy becomes the
+ * registered part message while the original is deleted, so the channel
+ * holds exactly one copy either way.
+ */
+async function registerPart(request, env, uploadId, indexRaw) {
+  const { file, error } = await loadUploadForKey(request, env, uploadId);
+  if (error) return error;
+  if (file.status !== 'uploading') {
+    return json(request, env, 409, { error: 'already_completed' });
+  }
+  const index = Number(indexRaw);
+  if (!Number.isSafeInteger(index) || index < 0 || index >= file.part_count) {
+    return json(request, env, 400, { error: 'bad_part_index' });
+  }
+  let body;
+  try { body = await request.json(); } catch { body = null; }
+  const messageId = body?.messageId;
+  if (!Number.isSafeInteger(messageId) || messageId <= 0) {
+    return json(request, env, 400, { error: 'bad_message_id', detail: 'Body must be JSON {messageId: <positive integer>}.' });
+  }
+  const expected = planParts(file.size, file.part_size)[index].length;
+  const existing = await env.DB
+    .prepare('SELECT * FROM parts WHERE file_id = ? AND idx = ?')
+    .bind(file.id, index)
+    .first();
+
+  let copy;
+  try {
+    copy = await telegram(env, 'forwardMessage', {
+      chat_id: env.CHAT_ID,
+      from_chat_id: env.CHAT_ID,
+      message_id: messageId,
+      disable_notification: true,
+    });
+  } catch (err) {
+    // Idempotent re-register: the first call deleted the original, so a
+    // repeat with the same id cannot forward it again — but the part is
+    // already registered, which is all the caller needs to know.
+    if (existing) {
+      return json(request, env, 200, { ok: true, registered: true, index, duplicate: true });
+    }
+    return json(request, env, 422, {
+      error: 'message_not_found',
+      detail: `Telegram could not forward message ${messageId} from the storage channel: ${err.telegramDescription || err.message}`,
+    });
+  }
+  const copyId = copy?.message_id;
+  if (!copyId) {
+    return json(request, env, 502, { error: 'telegram_forward_failed', detail: 'Telegram forwardMessage returned no message.' });
+  }
+
+  const parsed = parseDirectCaption(copy.caption);
+  const attributable = parsed && parsed.uploadId === file.id;
+  const reject = async (errorCode, detail, deleteOriginal) => {
+    await telegramDeleteMessage(env, copyId);
+    if (deleteOriginal && messageId !== existing?.message_id) {
+      await telegramDeleteMessage(env, messageId);
+    }
+    return json(request, env, 422, { error: errorCode, detail });
+  };
+  if (!copy.document?.file_id || !parsed || !attributable) {
+    // Not a part of this upload (foreign caption / other upload / not a
+    // document): remove only our verification copy, never the original —
+    // it may belong to someone else's upload.
+    return reject('part_mismatch', 'That channel message is not a part of this upload.', false);
+  }
+  if (parsed.index !== index || parsed.partCount !== file.part_count) {
+    return reject('part_mismatch', `Caption says part ${parsed.index}/${parsed.partCount}, expected ${index}/${file.part_count}.`, true);
+  }
+  if (copy.document.file_size !== expected) {
+    return reject('wrong_size', `Part ${index} must be exactly ${expected} bytes, message has ${copy.document.file_size}.`, true);
+  }
+
+  if (existing) {
+    // Already registered (retry / duplicate post): keep the first copy,
+    // delete the verification copy and the duplicate original — unless
+    // the "original" IS the registered message, which must stay.
+    await telegramDeleteMessage(env, copyId);
+    if (messageId !== existing.message_id) await telegramDeleteMessage(env, messageId);
+    return json(request, env, 200, { ok: true, registered: true, index, duplicate: true });
+  }
+  try {
+    await env.DB
+      .prepare('INSERT INTO parts (file_id, idx, message_id, telegram_file_id, size) VALUES (?, ?, ?, ?, ?)')
+      .bind(file.id, index, copyId, copy.document.file_id, expected)
+      .run();
+  } catch {
+    const winner = await env.DB
+      .prepare('SELECT * FROM parts WHERE file_id = ? AND idx = ?')
+      .bind(file.id, index)
+      .first();
+    if (winner) {
+      if (winner.message_id !== copyId) await telegramDeleteMessage(env, copyId);
+      if (winner.message_id !== messageId) await telegramDeleteMessage(env, messageId);
+      return json(request, env, 200, { ok: true, registered: true, index, duplicate: true });
+    }
+    await telegramDeleteMessage(env, copyId);
+    return json(request, env, 500, { error: 'register_failed', detail: 'Could not store the part registration.' });
+  }
+  // Registered copy is canonical now; remove the browser-posted original
+  // so the channel holds exactly one message per part.
+  await telegramDeleteMessage(env, messageId);
+  return json(request, env, 200, { ok: true, registered: true, index, duplicate: false });
+}
+
 async function completeUpload(request, env, uploadId) {
   const { file, error } = await loadUploadForKey(request, env, uploadId);
   if (error) return error;
@@ -1547,7 +1663,10 @@ export async function handleRequest(request, env, ctx) {
   if (path === '/api/direct-upload/lease' && request.method === 'POST') return directUploadLease(request, env);
   if (path === '/telegram/webhook' && request.method === 'POST') return telegramWebhook(request, env, ctx);
 
-  let m = /^\/api\/uploads\/([^/]+)\/parts\/(\d+)$/.exec(path);
+  let m = /^\/api\/uploads\/([^/]+)\/parts\/(\d+)\/register$/.exec(path);
+  if (m && request.method === 'POST') return registerPart(request, env, decodeURIComponent(m[1]), m[2]);
+
+  m = /^\/api\/uploads\/([^/]+)\/parts\/(\d+)$/.exec(path);
   if (m && request.method === 'PUT') return uploadPart(request, env, decodeURIComponent(m[1]), m[2]);
 
   m = /^\/api\/uploads\/([^/]+)\/complete$/.exec(path);
