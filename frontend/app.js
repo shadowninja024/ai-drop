@@ -421,8 +421,9 @@ async function uploadPartsMtproto(lease, file, uploadId, partSize, partCount, co
             },
           });
           markSent(index, partSizes[index]);
-        } catch {
+        } catch (err) {
           failures++; // unconfirmed parts fall back to Bot API / relay
+          if (!uploadPartsMtproto.lastError) uploadPartsMtproto.lastError = err;
         }
         report(`Fast upload (MTProto) • confirming ${confirmed.size}/${partCount} parts…`);
       }
@@ -430,7 +431,7 @@ async function uploadPartsMtproto(lease, file, uploadId, partSize, partCount, co
     await Promise.all(
       Array.from({ length: Math.min(MTPROTO_PART_CONCURRENCY, missing.length) }, sendNext),
     );
-    if (failures && failures === missing.length) throw new Error('MTProto upload failed for every part.');
+    if (failures && failures === missing.length) throw uploadPartsMtproto.lastError || new Error('MTProto upload failed for every part.');
   } finally {
     try { await client.disconnect(); } catch { /* already gone */ }
   }
@@ -479,10 +480,15 @@ async function uploadFile(file, ttlSeconds, onProgress) {
               report(`Fast upload (MTProto) • confirmed ${confirmed.size}/${partCount} parts`);
             });
             for (const i of received) confirmed.add(i);
-          } catch {
+          } catch (err) {
             // MTProto unavailable/failed: Bot API rounds below handle
-            // every still-unconfirmed part exactly as before.
-            report('Direct to Telegram • part 1/' + partCount);
+            // every still-unconfirmed part exactly as before. Surface
+            // the reason (sanitized, truncated) so failures are visible.
+            const reason = String(err?.errorMessage || err?.message || err || 'unknown')
+              .replace(/\d{6,}:[A-Za-z0-9_-]{20,}/g, '[redacted]')
+              .slice(0, 120);
+            report(`Fast upload failed (${reason}) • falling back`);
+            await sleep(4000);
           }
         }
         // Bounded rounds: send unconfirmed parts, wait for webhook
