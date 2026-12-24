@@ -62,7 +62,7 @@ BOT_FILE_TTL_SECONDS = "86400"
 binding = "DB"
 database_name = "ai-drop"
 # Replace with the id printed by: npx wrangler d1 create ai-drop
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "50586f20-00fa-41e8-9eab-bdca2d3df93a"
 
 # Expiry cleanup: every 5 minutes delete expired files' Telegram messages
 # (drag-drop parts and bot-app channel copies — expired files must not
