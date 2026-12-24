@@ -15,7 +15,7 @@ workers_dev = true
 [vars]
 # Telegram storage channel id, e.g. "-1001234567890" (see README for how to find it).
 # Public channel + CHANNEL_USERNAME below enables proxy download.
-CHAT_ID = "-1000000000000"
+# CHAT_ID: set as Cloudflare SECRET (not here — public repo)
 # Max file size in bytes. Default 200 MiB = 12 parts of 19,000,000 bytes.
 # A download costs 2 subrequests per part (getFile + fetch); the free plan
 # allows 50 subrequests per request, so do not raise this past ~450 MiB.
@@ -44,12 +44,12 @@ BOT_USERNAME = "Shadow_aidrop_bot"
 # file to anyone who finds the channel itself, however hard the username
 # is to guess. Leave "" to disable proxy download (bot delivery only,
 # channel may stay private).
-CHANNEL_USERNAME = ""
+# CHANNEL_USERNAME: set as Cloudflare SECRET (not here — public repo)
 # Telegram user IDs allowed to send big files to the bot, comma-separated,
 # e.g. "123456789,987654321". Empty = nobody (the bot replies with the
 # sender's ID so you can discover yours; or send /myid to the bot).
 # Without this, strangers could fill your channel via the bot.
-ALLOWED_UPLOADER_IDS = ""
+# ALLOWED_UPLOADER_IDS: set as Cloudflare SECRET
 # Public base URL of this Worker for share landing links, e.g.
 # "https://ai-drop-telegram.<your-subdomain>.workers.dev" (no trailing
 # slash). Empty = use the Worker's own origin from the webhook request.
