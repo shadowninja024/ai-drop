@@ -53,7 +53,9 @@ const DIRECT_CONCURRENCY = 6;
 // Lazy-loaded from a pinned CDN bundle only when an upload actually uses
 // it, so page load stays light. No SRI: jsDelivr +esm bundles are
 // dynamically generated and jsDelivr explicitly warns against SRI on them.
-const MTPROTO_CDN_URL = 'https://cdn.jsdelivr.net/npm/teleproto@1.237.0/+esm';
+// esm.sh bundle (not jsDelivr +esm): it includes a complete Buffer
+// polyfill with readBigInt64LE, which MTProto parsing needs in browsers.
+const MTPROTO_CDN_URL = 'https://esm.sh/teleproto@1.237.0?bundle-deps';
 // 2 parts x 4 MTProto workers = 8 parallel chunk streams (app-like),
 // while only two 19 MB part Files are being read at once — reasonable
 // memory on a phone. More parts mostly contend on the same uplink.
